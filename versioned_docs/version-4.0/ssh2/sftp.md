@@ -495,6 +495,15 @@ $sftp->chgrp('filename.remote', $gid);
 $sftp->truncate('filename.remote', $size);
 ```
 
+:::caution[Recursive operations and concurrent changes]
+Recursive `delete()`, `chmod()`, `chown()` and `chgrp()` aren't [atomic](https://en.wikipedia.org/wiki/Atomicity_(database_systems)). phpseclib lists a directory, then sends a separate request for each entry by path. The SFTP protocol has no way to lock a directory tree or to act on a file relative to a directory that's already open. So anything that changes the tree while the operation is running can affect the result. For example:
+
+- A file created after its directory was listed won't be deleted or changed.
+- A file deleted or renamed after its directory was listed will fail. That failure is recorded in `getSFTPErrors()` and doesn't stop the operation.
+- A directory replaced by a file, or a file by a directory, may cause errors, or the operation may only partly finish.
+- A directory replaced by a symbolic link will be followed, so files outside the tree can be deleted or changed. This only matters if the account running the operation can reach files that whoever is changing the tree can't, such as a service account that manages several users' directories. In that case, give each user their own server-side account or chroot so the server limits what can be reached, or don't run recursive operations as that account.
+:::
+
 ## File Information
 
 ```php
