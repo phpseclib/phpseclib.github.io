@@ -453,6 +453,33 @@ By default the key usage is checked when a signature is validated. Like is the i
 
 By default the basic constraints are checked when a signature is validated, as well. To disable this check one need simply call `X509::ignoreBasicConstraints()`. To re-enable this check one need simply call `X509::checkBasicConstraints()`. The current state can be queried with `X509::isCheckBasicConstraintsEnabled()`.
 
+By default name constraints are checked when a signature is validated, too. To disable this check one need simply call `X509::ignoreNameConstraints()`. To re-enable this check one need simply call `X509::checkNameConstraints()`. The current state can be queried with `X509::isCheckNameConstraintsEnabled()`.
+
+:::caution[What validateSignature() does and doesn't check]
+`validateSignature()` checks that a certificate chains up to a certificate you've added with `X509::addCA()`. Specifically:
+
+- The issuer is found by comparing the certificate's issuer DN with the subject DN of each CA in the store, strictly or loosely depending on the [DN comparison](#dn-comparison) setting. If the certificate has an authority key identifier and the CA has a subject key identifier those have to match too, as does the serial number, if the authority key identifier has one.
+- The certificate's signature is verified with that CA's public key. RSA (PKCS#1 v1.5 and PSS), DSA, ECDSA, Ed25519 and Ed448 signatures are supported.
+- The certificate has to be valid on the target validation date (see `X509::setTargetValidationDate()` above; passing `null` turns this check off).
+- If a CRL lookup callback has been set with `X509::setCRLLookupCallback()` it's called with the certificate's CRL distribution point URL and serial number. Without one, revocation isn't checked.
+- If none of the CAs in the store issued the certificate and the URL fetch callback allows it, the issuer is downloaded from the AIA URL and validated the same way, up to the recursion limit. A downloaded issuer also has to be a CA: its basic constraints extension has to have cA set and its key usage extension has to include keyCertSign, unless those checks have been turned off.
+- Path length constraints are enforced across the whole chain, CAs from the store included.
+- Name constraints are enforced across the whole chain, CAs from the store included, for dNSName, rfc822Name, directoryName and iPAddress names. A certificate with a name of a type that's constrained but that phpseclib can't check, such as a URI, is rejected. When there's no dNSName in the subjectAltName, a common name that looks like a host name is checked as one, since `validateURL()` falls back to the common name.
+- With `validateSignature(false)` a self-signed certificate is validated against its own public key. That only shows the certificate hasn't been tampered with, not that it should be trusted.
+
+The following are not checked:
+
+- CAs added with `addCA()` are trusted as is. Their own signatures, validity periods, revocation status, key usage and basic constraints aren't checked, so an expired CA still works as an issuer and an intermediate added with `addCA()` is a trust anchor in its own right, regardless of who issued it. Their path length and name constraints do apply to the certificates below them, though.
+- The host name. Use `validateURL()`.
+- Revocation by OCSP, or by CRL other than through the CRL lookup callback.
+- The certificate's own key usage and extended key usage extensions, ie. what the certificate is allowed to be used for.
+- Certificate policies.
+- Unrecognized critical extensions.
+- How strong the signature algorithm or the key is. Signatures made with MD2, MD5 or SHA-1 are accepted, for example.
+
+In other words, `validateSignature()` doesn't do full [RFC 5280](https://datatracker.ietf.org/doc/html/rfc5280#section-6) path validation. Anything from the second list that matters to your application you'll need to check yourself.
+:::
+
 ### DN comparison
 
 When `validateSignature()` walks a chain it needs to match a cert's issuer DN against the subject DN of a candidate CA cert. By default the comparison is strict: two DNs are considered different if any RDN value uses a different ASN.1 string type, so `UTF8String "ACME"` ≠ `PrintableString "ACME"`. This is correct per RFC 5280, but some real-world chains were issued with mixed string types and only validate under loose comparison.
