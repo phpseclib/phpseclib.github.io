@@ -126,7 +126,7 @@ Each image has four keys:
 - `mediaType` is the media type of the image (eg. `image/svg+xml` or `image/png`)
 - `uris` lists the URIs the image can be retrieved from
 - `hashes` maps hash names to raw (binary) hash values
-- `data` is the image itself if it's embedded in the certificate as a `data:` URL and null otherwise. gzip compressed SVGs are decompressed.
+- `data` is the image itself if it's embedded in the certificate as a `data:` URL and null otherwise. gzip compressed SVGs are decompressed. Decompressing them requires that the [zlib extension be installed](https://www.php.net/manual/en/zlib.installation.php) (until such time that a shim can be written).
 
 Per [RFC9399 § 4.1](https://www.rfc-editor.org/rfc/rfc9399#section-4.1), "_clients MUST discard the logotype data if the computed hash value does not match the hash value in the certificate extension_". phpseclib does not fetch images from `http://` or `https://` URIs - that's left up to you - and so it doesn't check those hashes either.
 
@@ -309,7 +309,7 @@ Some extensions have built in dedicated functions for manipulating them:
 
   Logos can be added by calling `$x509->addSubjectLogo()` and `$x509->addIssuerLogo()`. Both functions have two required parameters - `$mediaType` and `$data` (the image itself) - and two optional parameters - `$uris` and `$hashes`.
 
-  If `$uris` is omitted the image is embedded in the certificate as a `data:` URL. Per [RFC9399 § 5](https://www.rfc-editor.org/rfc/rfc9399#section-5) SVG images are gzip compressed when they're embedded. Otherwise `$uris` can be a string or an array of strings with the location(s) the image can be retrieved from.
+  If `$uris` is omitted the image is embedded in the certificate as a `data:` URL. Per [RFC9399 § 5](https://www.rfc-editor.org/rfc/rfc9399#section-5) SVG images are gzip compressed when they're embedded. Otherwise `$uris` can be a string or an array of strings with the location(s) the image can be retrieved from. Embedding SVG images requires that the [zlib extension be installed](https://www.php.net/manual/en/zlib.installation.php) (until such time that a shim can be written).
 
   `$hashes` is `sha256` by default and can be a string or an array of strings. [RFC9399 § 4.1](https://www.rfc-editor.org/rfc/rfc9399#section-4.1) says "_CAs MUST use the one-way hash function that is associated with the certificate signature to compute one hash value_" so if the certificate is going to be signed with something other than SHA-256 you'll want to pass that hash as well. For SVG images the hash is calculated over the uncompressed image with LF line endings, as RFC9399 requires.
 
