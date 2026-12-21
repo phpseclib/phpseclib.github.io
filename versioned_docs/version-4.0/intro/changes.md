@@ -43,6 +43,7 @@ A bulk find-and-replace of `phpseclib3\` to `phpseclib4\` will get the namespace
 | `$x509->getPublicKey() === false` | [Public key access](#public-key-access) |
 | `$x509->saveX509($cert, X509::FORMAT_DER)` | [Output format (PEM vs DER)](#output-format-pem-vs-der) |
 | `BigInteger::modInverse()` returning `false` | [BigInteger](#biginteger) |
+| `DH::load()` with an EC key | [Keys (RSA, EC, DSA)](#keys-rsa-ec-dsa) |
 | `PublicKeyLoader::load()` exception behavior | [Keys (RSA, EC, DSA)](#keys-rsa-ec-dsa) |
 | `NoKeyLoadedException` (caught alone) | [Keys (RSA, EC, DSA)](#keys-rsa-ec-dsa) |
 | `catch (\UnexpectedValueException)` / `catch (\RuntimeException)` | [Exceptions and error handling](#exceptions-and-error-handling) |
@@ -368,6 +369,8 @@ The key APIs are largely unchanged in shape. The same `createKey()`, `load()`, `
 **PHP 8.1+ is now the minimum** (was 5.6 in 3.0). All key operations now have proper type declarations. Bad-type calls throw `TypeError` immediately rather than failing deeper in the call stack.
 
 Key serialization formats and OpenSSH key parsing are unchanged. Anything that worked in 3.0 for raw key loading and saving works identically in 4.0 with just the namespace updated. The only behavioral change in password handling is in how missing-password errors surface, covered next.
+
+Key loading has one other change: `DH::load()` no longer loads EC keys. In 3.0 it tried `EC::load()` first and could return an `EC` object; in 4.0 it only loads DH keys and parameters and throws `NoKeyLoadedException` for anything else. Load ECDH keys with `EC::load()` or `PublicKeyLoader::load()` instead. `DH::computeSecret()` accepts them as before.
 
 ### PublicKeyLoader::load() exception split
 

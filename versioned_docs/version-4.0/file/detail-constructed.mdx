@@ -144,6 +144,27 @@ echo strlen($cert->getEncoded()) . "\n";                   // outputs 643
 ```
 Once you take a reference, you're operating on a `Constructed` directly, and the `X509` re-encoding logic is bypassed. Going back through `$x509['tbsCertificate']` re-enters `X509::offsetGet()` and the value is rebuilt; refreshing `$cert` then picks up the rebuilt copy.
 
+#### Holding a reference to a value:
+
+The above works because `$cert['serialNumber'] = ...` still goes through `Constructed::offsetSet()`, which clears the cached encoding of `$cert` and of every structure containing it. Assigning to a reference to a *value* doesn't call any method at all - PHP writes straight into the underlying array - so nothing is cleared and the old encoding is what gets saved:
+
+```php
+use phpseclib4\File\X509;
+
+$x509 = X509::load(file_get_contents('google.crt'));
+
+$alg = &$x509['signatureAlgorithm']['algorithm'];
+$alg = 'sha512WithRSAEncryption';
+echo $x509['signatureAlgorithm']['algorithm'] . "\n";               // outputs sha512WithRSAEncryption
+echo X509::load("$x509")['signatureAlgorithm']['algorithm'] . "\n"; // outputs sha1WithRSAEncryption
+```
+
+Assign the new value through the full path instead:
+
+```php
+$x509['signatureAlgorithm']['algorithm'] = 'sha512WithRSAEncryption';
+```
+
 :::caution[Why the encoding is cached]
 [Constructed: A Case Study](file/constructed-example.mdx) covers the gotchas this caching creates, so it's fair to question why we even do it. Avoiding needless re-encoding is one reason, but the decisive one is signature validation. The CSR example above hints at it: `$csr['certificationRequestInfo']->getEncoded()` returns the bytes the signature was computed over, and those bytes must exactly match what the signer signed. Re-encoding doesn't always reproduce the original byte sequence - even under DER - so caching the original is what keeps that round trip reliable.
 
