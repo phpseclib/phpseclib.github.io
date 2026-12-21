@@ -157,6 +157,11 @@ const config = {
       // Replace with your project's social card
       image: 'img/phpseclib-social-card.jpg',
 
+      // Proves to Algolia that we own phpseclib.com (needed for the Crawler).
+      metadata: [
+        {name: 'algolia-site-verification', content: '9048AFD41E5219A8'},
+      ],
+
       algolia: {
         appId: '9JAHOV00P8',
         apiKey: 'd88000c9cf09fd7067f2db65c22d7c87',
