@@ -10,13 +10,28 @@ This page is the orientation: should you migrate at all, what to expect if you d
 
 For many existing 3.0 codebases, the right answer is **don't migrate at all**.
 
-[`phpseclib/phpseclib3_compat`](https://github.com/phpseclib/phpseclib3_compat) is a soon to be released Composer package that emulates the entire `phpseclib3\` API on top of phpseclib 4.0. Existing 3.0 code keeps working unchanged, and the package "provides" `phpseclib/phpseclib:~3.0` in Composer's eyes, which means it satisfies any other dependency that requires phpseclib 3.0.
+[`phpseclib/phpseclib3_compat`](https://github.com/phpseclib/phpseclib3_compat) is a Composer package that emulates the entire `phpseclib3\` API on top of phpseclib 4.0. Existing 3.0 code keeps working unchanged, and the package "provides" `phpseclib/phpseclib:~3.0` in Composer's eyes, which means it satisfies any other dependency that requires phpseclib 3.0.
+
+Using phpseclib3_compat will actually bring a few enhancements to your dependencies. For example, phpseclib3_compat parses X.509 certificates, CSRs and CRLs with phpseclib 4.0's ASN.1 parser, which uses considerably less memory than phpseclib 3.0's.
+
+Consider this code sample:
+
+```php
+use phpseclib3\File\X509;
+
+$x509 = new X509;
+$crl = $x509->loadCRL(file_get_contents('bigcrl.crl'));
+```
+With a 2.3 MB CRL listing 41,326 revoked certificates, phpseclib 3.0 peaks at 282 MB of memory whereas phpseclib3_compat peaks at 104 MB.
+
+Signature validation is likewise done by phpseclib 4.0, so `validateSignature()` gets phpseclib 4.0's checks, including name constraints, which phpseclib 3.0 doesn't check.
+
+`ASN1::decodeBER()`, `ASN1::asn1map()` and `ASN1::encodeDER()` are not emulated. They're niche, and phpseclib 4.0's ASN.1 handling is different enough that supporting them would mean bundling a copy of phpseclib 3.0's ASN1 class rather than emulating it.
 
 The shim is the right answer when:
 
 - **You have a Composer conflict.** Some popular packages pin to phpseclib 3.0. Without the shim, `composer require phpseclib/phpseclib:~4.0` conflicts with them. With the shim, both can coexist.
 - **You have a large 3.0 codebase and the rewrite cost is real.** The X.509 redesign is the most extensive change. A project with hundreds of `loadX509()` / `getDN()` / `signCSR()` call sites may take longer to rewrite than the rest of the migration combined.
-- **You want phpseclib 4's improvements without touching your code.** Security fixes, new ciphers, OpenSSL acceleration, the new PFX and CMS classes are all available through the shim.
 
 A full migration is the right answer when:
 
