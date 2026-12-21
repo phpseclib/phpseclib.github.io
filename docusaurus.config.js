@@ -136,6 +136,7 @@ const config = {
           { from: '/docs/csharp', to: '/docs/3.0/interop/csharp' },
           { from: '/docs/c', to: '/docs/3.0/interop/c' },
           { from: '/docs/php', to: '/docs/3.0/interop/php' },
+          { from: '/docs/intro/static', to: '/docs/intro/friction-points' },
         ],
       },
     ],

@@ -6,6 +6,8 @@ title: Overview
 
 ChaCha20-Poly1305 is the best practices algorithm to be using at the time of this writing. After that it would be AES-GCM. Both of these are [authenticated encryption](https://en.wikipedia.org/wiki/Authenticated_encryption) algorithms.
 
+That said, best practice is to only use cryptographic primitives directly when you have to. If you're designing something new see [Friction Points](../intro/friction-points.md#using-the-cryptographic-primitives-directly).
+
 ## StreamCipher vs BlockCipher
 
 All symmetric key classes extend `\phpseclib4\Crypt\Common\SymmetricKey` (as opposed to `\phpseclib4\Crypt\Common\AsymmetricKey`).
@@ -108,6 +110,28 @@ $cipher->setPassword(
     $derivedKeyLength = $cipher->getKeyLength() >> 3
 );
 ```
+
+:::caution[Don't rely on the defaults for anything new]
+The default hash, salt and iteration count are there for backwards compatibility. 1,000 iterations of SHA-1 is weak by today's standards and, because the default salt is fixed, the same password will always produce the same key.
+
+If you can't use Argon2 (see above) then provide your own parameters:
+
+```php
+use phpseclib4\Crypt\AES;
+
+$salt = random_bytes(16);
+$nonce = random_bytes(12);
+
+$cipher = new AES('gcm');
+$cipher->setPassword($password, 'pbkdf2', 'sha256', $salt, 600000, 32);
+$cipher->setNonce($nonce);
+
+$ciphertext = $cipher->encrypt('...');
+$tag = $cipher->getTag();
+```
+
+`$salt`, `$nonce` and `$tag` aren't secret but you'll need all three to decrypt, so store them with the ciphertext. Generate a new salt and nonce each time you encrypt. 600,000 is what [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2) recommends for PBKDF2 with SHA-256 as of December 2026.
+:::
 
 For bcrypt the trailing arguments are different - there's no `$hash` slot:
 

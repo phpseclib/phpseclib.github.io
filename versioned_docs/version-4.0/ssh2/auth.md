@@ -127,6 +127,10 @@ $agent->startSSHForwarding($ssh);
 echo $ssh->exec('ssh user@domain.tld "ls -latr"');
 ```
 
+:::caution
+While you're connected, server A can use any key in your agent to log into other servers as you, not just the key you used to log into server A. So only do this with servers that you trust. Adding your keys with `ssh-add -c` makes the agent ask you to confirm each use. Keys that were added with `ssh-add -h` can't be used with agent forwarding.
+:::
+
 ## No Authentication
 
 ```php
