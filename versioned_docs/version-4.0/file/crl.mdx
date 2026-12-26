@@ -127,7 +127,7 @@ If a serial number had multiple entries in the CRL (which shouldn't ever happen 
 
 <CRLDupes />
 
-This structure has several advantages over `->toArray()`. It's more easily serialized, you can check to see if a certificate is in the CRL by doing `isset($arr[$x509['tbsCertificate']['serialNumber']])`. This method is also much more performant than `->toArray()` due to employing some of the lazy loading discussed in [Deep Dive: ASN1\Constructed Objects: Speed and Memory Usage](detail-constructed.mdx#speed-and-memory-usage).
+This structure has several advantages over `->toArray()`. It's more easily serialized, you can check to see if a certificate is in the CRL by doing `isset($arr[$x509['tbsCertificate']['serialNumber']])`. This method is also much more performant than `->toArray()` due to employing some of the lazy loading discussed in [Deep Dive: ASN1\Constructed Objects: Lazy and Eager Loading](detail-constructed.mdx#lazy-and-eager-loading).
 
 ### isRevoked()
 
@@ -230,7 +230,7 @@ echo $crl->getRevokedExtension(
 
 ## Using CRLs in Practice
 
-Real world CRLs can be fairly large. For example, [Deep Dive: ASN1\Constructed Objects: Speed and Memory Usage](detail-constructed.mdx#speed-and-memory-usage) discusses a 2.2mb CRL, and who wants to download 2.2mb every time you're making an AJAX request for 10 bytes of data? This is why CRLs have thisUpdate and nextUpdate as fields (`$crl['tbsCertList']['thisUpdate']` and `$crl['tbsCertList']['nextUpdate']`, respectively).
+Real world CRLs can be fairly large. For example, [Deep Dive: ASN1\Constructed Objects: Lazy and Eager Loading](detail-constructed.mdx#lazy-and-eager-loading) discusses a 2.2mb CRL, and who wants to download 2.2mb every time you're making an AJAX request for 10 bytes of data? This is why CRLs have thisUpdate and nextUpdate as fields (`$crl['tbsCertList']['thisUpdate']` and `$crl['tbsCertList']['nextUpdate']`, respectively).
 
 Of course, those fields are only of use if you _already_ have downloaded the CRL. So how do you store a CRL that's valid for ten days from the moment that you first downloaded it? That's where `X509::setCRLLookupCallback()` comes into play. Here's an example of its being used:
 

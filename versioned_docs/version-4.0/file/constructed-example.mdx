@@ -161,7 +161,7 @@ That looks much better, and because the wrapper is built on `Constructed`, we ge
 
 There's a subtle problem with what we just did. With the original `load()` method, `strlen($cms->getEncoded())` returned 14223. With the new one, it returns 0.
 
-The reason: assigning to `$result->cms['content']` invalidated the cached encoding (see [Cache Invalidation](#cache-invalidation) on the previous page). From `Constructed`'s perspective, we just modified the structure, and the cached bytes no longer reflect what's in memory.
+The reason: assigning to `$result->cms['content']` invalidated the cached encoding (see [Cache Invalidation](detail-constructed.mdx#cache-invalidation) on the previous page). From `Constructed`'s perspective, we just modified the structure, and the cached bytes no longer reflect what's in memory.
 
 But we *know* the assignment didn't actually change anything - we replaced the inner blob with a decoded version of the same bytes. The fix is to suspend cache invalidation during the swap:
 
