@@ -13,7 +13,7 @@ export default function CarbonAds() {
   // change to request a new ad.
   useEffect(() => {
     const container = ref.current;
-    // The docs sidebar is hidden below 997px, so don't request an ad there.
+    // The bar is desktop only, so don't request an ad on narrow screens.
     if (!container || !window.matchMedia('(min-width: 997px)').matches) {
       return undefined;
     }
@@ -27,5 +27,5 @@ export default function CarbonAds() {
     return () => container.replaceChildren();
   }, [pathname]);
 
-  return <div ref={ref} className={styles.ad} />;
+  return <div ref={ref} className={styles.bar} />;
 }

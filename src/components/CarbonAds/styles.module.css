@@ -1,5 +1,161 @@
-.ad {
+/*
+ * Lays Carbon's "cover" ad out as a slim bar along the bottom of the docs.
+ * Every part of the ad stays visible; only the arrangement changes. The bar
+ * takes up no space until an ad has loaded.
+ */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: calc(var(--ifm-z-index-fixed) - 1);
+  background: var(--ifm-background-surface-color); /* opaque in both themes */
+}
+
+@media (max-width: 996px) {
+  .bar {
+    display: none;
+  }
+}
+
+/* Keep the bar from covering the end of the menu, the TOC or the
+   back-to-top button. */
+@media (min-width: 997px) {
+  :global(html:has(#carbonads)) {
+    --carbon-bar-height: 72px;
+  }
+
+  :global(html:has(#carbonads) .theme-doc-sidebar-container nav.menu) {
+    padding-bottom: calc(var(--carbon-bar-height) + 0.5rem);
+  }
+
+  :global(html:has(#carbonads) .theme-doc-toc-desktop) {
+    max-height: calc(
+      100vh - var(--ifm-navbar-height) - 2rem - var(--carbon-bar-height)
+    );
+  }
+
+  :global(html:has(#carbonads) .theme-back-to-top-button) {
+    bottom: calc(1.3rem + var(--carbon-bar-height));
+  }
+}
+
+.bar :global(#carbonads) {
+  height: var(--carbon-bar-height);
+  border-top: 1px solid var(--ifm-toc-border-color);
+}
+
+/* --- Cover ad --- */
+.bar :global(#carbon-cover) {
+  flex-direction: row;
+  align-items: center;
+  height: 100%;
+  max-inline-size: none;
+}
+
+.bar :global(#carbon-cover > a:first-child) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 0 16px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.bar :global(#carbon-cover .carbon-large-image),
+.bar :global(#carbon-cover a:hover .carbon-large-image) {
   flex: none;
-  min-height: 280px; /* reserves space so the menu doesn't jump */
-  margin: 0.5rem;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+}
+
+.bar :global(#carbon-cover .carbon-main) {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 24px;
+}
+
+.bar :global(#carbon-cover .carbon-logo) {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+}
+
+.bar :global(#carbon-cover .carbon-logo img) {
+  width: auto;
+  max-width: 110px;
+  max-height: 32px;
+}
+
+.bar :global(#carbon-cover .carbon-tagline) {
+  max-inline-size: 22ch;
+  margin-top: 0;
+}
+
+.bar :global(#carbon-cover .carbon-text) {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 24px;
+  height: auto;
+}
+
+.bar :global(#carbon-cover .carbon-description),
+.bar :global(#carbon-cover a:hover .carbon-description) {
+  max-inline-size: none;
+  opacity: 1;
+}
+
+.bar :global(#carbon-cover .carbon-cta) {
+  flex: none;
+  white-space: nowrap;
+}
+
+.bar :global(#carbon-cover .carbon-footer) {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 0 16px;
+}
+
+/* --- Plain ad, which Carbon falls back to when it has no cover ad --- */
+.bar :global(#carbon-responsive) {
+  flex-flow: row nowrap;
+  align-items: center;
+  height: 100%;
+  padding-right: 16px;
+  max-inline-size: none;
+}
+
+.bar :global(#carbon-responsive .carbon-responsive-wrap) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  align-items: center;
+  padding: 0 16px;
+  border: 0;
+}
+
+.bar :global(#carbon-responsive .carbon-responsive-wrap .carbon-img) {
+  flex: none;
+}
+
+.bar :global(#carbon-responsive .carbon-responsive-wrap .carbon-img img[src]) {
+  box-sizing: border-box !important; /* Carbon sets inline styles here */
+  width: auto !important;
+  max-width: 110px;
+  height: 56px;
+  padding: 6px !important;
+  object-fit: contain;
 }
