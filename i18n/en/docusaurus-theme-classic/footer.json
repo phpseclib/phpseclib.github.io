@@ -58,9 +58,5 @@
   "link.item.label.PayPal": {
     "message": "PayPal",
     "description": "The label of footer link with label=PayPal linking to https://sourceforge.net/donate/index.php?group_id=198487"
-  },
-  "copyright": {
-    "message": "Copyright © 2025 Jim Wigginton. Built with Docusaurus.",
-    "description": "The footer copyright"
   }
 }
