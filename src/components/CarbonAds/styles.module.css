@@ -1,0 +1,5 @@
+.ad {
+  flex: none;
+  min-height: 280px; /* reserves space so the menu doesn't jump */
+  margin: 0.5rem;
+}

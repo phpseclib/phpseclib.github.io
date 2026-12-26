@@ -140,6 +140,28 @@ const config = {
         ],
       },
     ],
+    // Dev server only: "ResizeObserver loop" messages are harmless browser
+    // notices, so keep them out of the error overlay. Real errors still show.
+    function ignoreResizeObserverOverlay() {
+      return {
+        name: 'ignore-resize-observer-overlay',
+        configureWebpack(_config, isServer) {
+          if (isServer || process.env.NODE_ENV === 'production') {
+            return {};
+          }
+          return {
+            devServer: {
+              client: {
+                overlay: {
+                  runtimeErrors: (error) =>
+                    !error?.message?.startsWith('ResizeObserver loop'),
+                },
+              },
+            },
+          };
+        },
+      };
+    },
   ],
 
   stylesheets: [
