@@ -1,7 +1,12 @@
 /*
- * Lays Carbon's "cover" ad out as a slim bar along the bottom of the docs.
- * Every part of the ad stays visible; only the arrangement changes. The bar
- * takes up no space until an ad has loaded.
+ * Carbon serves two kinds of ad, and each gets its own spot on docs pages:
+ *
+ * - Cover ads (#carbon-cover) are tall, so they become a slim bar along the
+ *   bottom of the page. Every part of the ad stays visible.
+ * - Plain ads (#carbon-responsive) are small, so they sit under the menu in the
+ *   left sidebar, as Carbon styles them. Pages with no sidebar use the bar.
+ *
+ * Neither takes up any space until an ad has loaded.
  */
 .bar {
   position: sticky;
@@ -16,31 +21,66 @@
   }
 }
 
-/* Keep the bar from covering the end of the menu, the TOC or the
-   back-to-top button. */
-@media (min-width: 997px) {
-  :global(html:has(#carbonads)) {
-    --carbon-bar-height: 72px;
-  }
+.bar :global(#carbonads) {
+  height: 72px;
+  border-top: 1px solid var(--ifm-toc-border-color);
+}
 
+/* Bar: keep it from covering the end of the menu, the TOC or the back-to-top
+   button. */
+@media (min-width: 997px) {
   :global(html:has(#carbonads) .theme-doc-sidebar-container nav.menu) {
-    padding-bottom: calc(var(--carbon-bar-height) + 0.5rem);
+    margin-bottom: 72px;
   }
 
   :global(html:has(#carbonads) .theme-doc-toc-desktop) {
-    max-height: calc(
-      100vh - var(--ifm-navbar-height) - 2rem - var(--carbon-bar-height)
-    );
+    max-height: calc(100vh - var(--ifm-navbar-height) - 2rem - 72px);
   }
 
   :global(html:has(#carbonads) .theme-back-to-top-button) {
-    bottom: calc(1.3rem + var(--carbon-bar-height));
+    bottom: calc(1.3rem + 72px);
   }
 }
 
-.bar :global(#carbonads) {
-  height: var(--carbon-bar-height);
-  border-top: 1px solid var(--ifm-toc-border-color);
+/* --- Plain ad in the sidebar --- */
+@media (min-width: 997px) {
+  :global(html:has(.theme-doc-sidebar-container):has(#carbon-responsive)) .bar {
+    height: 0; /* the ad hangs off this line, over the sidebar column */
+  }
+
+  :global(html:has(.theme-doc-sidebar-container):has(#carbon-responsive))
+    .bar
+    :global(#carbonads) {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    box-sizing: border-box;
+    width: calc(var(--doc-sidebar-width) - 1px);
+    height: auto;
+    padding: 8px;
+    border-top: 0;
+  }
+
+  /* Room for a three-line ad */
+  :global(
+      html:has(#carbon-responsive) .theme-doc-sidebar-container nav.menu
+    ) {
+    margin-bottom: 244px;
+  }
+
+  :global(
+      html:has(.theme-doc-sidebar-container):has(#carbon-responsive)
+        .theme-doc-toc-desktop
+    ) {
+    max-height: calc(100vh - var(--ifm-navbar-height) - 2rem);
+  }
+
+  :global(
+      html:has(.theme-doc-sidebar-container):has(#carbon-responsive)
+        .theme-back-to-top-button
+    ) {
+    bottom: 1.3rem;
+  }
 }
 
 /* --- Cover ad --- */
@@ -127,8 +167,10 @@
   padding: 0 16px;
 }
 
-/* --- Plain ad, which Carbon falls back to when it has no cover ad --- */
-.bar :global(#carbon-responsive) {
+/* --- Plain ad in the bar, on pages with no sidebar --- */
+:global(html:not(:has(.theme-doc-sidebar-container)))
+  .bar
+  :global(#carbon-responsive) {
   flex-flow: row nowrap;
   align-items: center;
   height: 100%;
@@ -136,7 +178,9 @@
   max-inline-size: none;
 }
 
-.bar :global(#carbon-responsive .carbon-responsive-wrap) {
+:global(html:not(:has(.theme-doc-sidebar-container)))
+  .bar
+  :global(#carbon-responsive .carbon-responsive-wrap) {
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -147,11 +191,15 @@
   border: 0;
 }
 
-.bar :global(#carbon-responsive .carbon-responsive-wrap .carbon-img) {
+:global(html:not(:has(.theme-doc-sidebar-container)))
+  .bar
+  :global(#carbon-responsive .carbon-responsive-wrap .carbon-img) {
   flex: none;
 }
 
-.bar :global(#carbon-responsive .carbon-responsive-wrap .carbon-img img[src]) {
+:global(html:not(:has(.theme-doc-sidebar-container)))
+  .bar
+  :global(#carbon-responsive .carbon-responsive-wrap .carbon-img img[src]) {
   box-sizing: border-box !important; /* Carbon sets inline styles here */
   width: auto !important;
   max-width: 110px;
