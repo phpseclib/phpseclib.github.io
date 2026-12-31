@@ -5,111 +5,52 @@ title: Constructed - A Case Study
 import CMS from './_inc/cms.md';
 import SignedCMS from './_inc/cms-signed.md';
 
-`Constructed` is the generic backbone that every higher-level phpseclib class - `X509`, `CRL`, `CSR`, the various CMS classes - is built on top of. This page walks through building one of those wrappers from scratch: a simplified `SignedData` class for [CMS\SignedData](/cms/signed.mdx).
+`Constructed` is the generic backbone that every higher-level phpseclib class - `X509`, `CRL`, `CSR`, the various CMS classes - is built on top of. It can hold any ASN.1 structure but it has to be told which map to use. `\phpseclib4\File\Common\Structure` is the base class for structures that already know what they are: they have their own map, their own constructor and their own helper methods. This page walks through building one of those from scratch: a simplified `SignedData` class for [CMS\SignedData](/cms/signed.mdx).
 
-Two things are worth setting expectations on before we start:
+The walkthrough is iterative. Each section adds one capability, and most sections introduce a new gotcha that the next section fixes. By the end you'll have a working class and a clear picture of where the [rough edges](#rough-edges) are.
 
-1. The walkthrough is iterative. Each section adds one capability, and most sections introduce a new gotcha that the next section fixes. By the end you'll have a working class and a clear picture of where the rough edges are.
-2. The current API for building on top of `Constructed` is more low-level than it should be. Several of the "fixes" along the way are workarounds rather than principled solutions. The [Open Issues](#open-issues) section at the end collects these in one place.
+:::note
+`Structure` isn't available in phpseclib 4.0.5 or earlier.
+:::
 
 ## The Skeleton
 
-Every wrapper around `Constructed` needs the same plumbing: array-style access (`ArrayAccess`), iteration (`Iterator`), counting (`Countable`), and pass-throughs for the methods `Constructed` exposes (`getEncoded()`, `toArray()`, `__debugInfo()`). Almost all of this is straightforward delegation to an internal field - we'll call it `$cms` - that holds either a `Constructed` (when loaded from bytes) or a plain array (when constructed in memory).
+`Structure` holds the data in a protected property, `$constructed`, that's either a `Constructed` (when loaded from bytes) or a plain array (when constructed in memory). It takes care of everything that works the same way no matter what the data is:
 
-There's also a `compile()` method, currently empty. Think of it as a lazy-normalization hook: when `$cms` is in a state that callers shouldn't see directly (like a raw array that hasn't been through the encoder yet), `compile()` is responsible for fixing that up before the call goes through. We'll fill it in once we have a concrete reason to.
+- array-style access (`ArrayAccess`), iteration (`Iterator`) and counting (`Countable`)
+- `keys()`, `firstKey()`, `getTag()`, `getEncoded()`, `hasEncoded()`, `toArray()`, `__debugInfo()` and `__toString()`
+
+That leaves two methods for us to write: `load()`, which decodes, and `toString()`, which encodes.
 
 ```php
-class SignedData implements \ArrayAccess, \Countable, \Iterator
+use phpseclib4\File\ASN1;
+use phpseclib4\File\ASN1\{Constructed, Element, Maps};
+use phpseclib4\File\Common\Structure;
+
+class SignedData extends Structure
 {
-    private array|Constructed $cms;
-
-    public function __debugInfo(): array
+    public static function load(string|array|Constructed $cms): self
     {
-        $this->compile();
-        return $this->cms->__debugInfo();
+        $result = new self();
+        $result->constructed = is_string($cms) ? self::loadString($cms) : $cms;
+        return $result;
     }
 
-    public function toArray(): array
+    private static function loadString(string $cms): Constructed
     {
-        $this->compile();
-        return $this->cms->toArray();
+        throw new \LogicException('Not written yet');
     }
 
-    public function &offsetGet(mixed $offset): mixed
+    public function toString(array $options = []): string
     {
-        return $this->cms[$offset];
-    }
-
-    public function offsetExists(mixed $offset): bool
-    {
-        return isset($this->cms[$offset]);
-    }
-
-    public function offsetSet(mixed $offset, mixed $value): void
-    {
-        $this->cms[$offset] = $value;
-    }
-
-    public function offsetUnset(mixed $offset): void
-    {
-        unset($this->cms[$offset]);
-    }
-
-    public function count(): int
-    {
-        return is_array($this->cms) ? count($this->cms) : $this->cms->count();
-    }
-
-    public function rewind(): void
-    {
-        $this->compile();
-        $this->cms->rewind();
-    }
-
-    public function current(): mixed
-    {
-        $this->compile();
-        return $this->cms->current();
-    }
-
-    public function key(): mixed
-    {
-        $this->compile();
-        return $this->cms->key();
-    }
-
-    public function next(): void
-    {
-        $this->compile();
-        $this->cms->next();
-    }
-
-    public function valid(): bool
-    {
-        $this->compile();
-        return $this->cms->valid();
-    }
-
-    public function getEncoded(): string
-    {
-        $this->compile();
-        return $this->cms->getEncoded();
-    }
-
-    public function hasEncoded(): bool
-    {
-        $this->compile();
-        return $this->cms->hasEncoded();
-    }
-
-    private function compile(): void
-    {
-        // currently does nothing
+        throw new \LogicException('Not written yet');
     }
 }
 ```
 
-That's the foundation. The next four sections build on top of it.
+`Structure` also has a protected `compile()` method that ties the two together. Most of the methods listed above call it first. If `$constructed` is an array, or if it's been modified since it was last encoded, `compile()` passes the output of `toString()` to `load()` and keeps the result. Otherwise it does nothing.
+
+That's the foundation. The next three sections build on top of it.
 
 ## Loading from Bytes
 
@@ -118,12 +59,10 @@ That's the foundation. The next four sections build on top of it.
 A SignedData CMS is a `ContentInfo` wrapping a SignedData payload. The natural first attempt is to apply the `ContentInfo` map and call it done:
 
 ```php
-    public static function load(string $cms): self
+    private static function loadString(string $cms): Constructed
     {
-        $result = new self();
         $decoded = ASN1::decodeBER(ASN1::extractBER($cms));
-        $result->cms = ASN1::map($decoded, Maps\ContentInfo::MAP);
-        return $result;
+        return ASN1::map($decoded, Maps\ContentInfo::MAP);
     }
 ```
 
@@ -140,46 +79,51 @@ The outer structure decoded fine, but `content` is still an opaque blob. That's 
 Once we know we're looking at SignedData, we can decode the inner content with the matching map:
 
 ```php
-    public static function load(string $cms): self
+    private static function loadString(string $cms): Constructed
     {
-        $result = new self();
         $decoded = ASN1::decodeBER(ASN1::extractBER($cms));
-        $result->cms = ASN1::map($decoded, Maps\ContentInfo::MAP);
-        $decoded = ASN1::decodeBER($result->cms['content']);
-        $result->cms['content'] = ASN1::map($decoded, Maps\SignedData::MAP);
+        $result = ASN1::map($decoded, Maps\ContentInfo::MAP);
+        $decoded = ASN1::decodeBER($result['content']);
+        $result['content'] = ASN1::map($decoded, Maps\SignedData::MAP);
         return $result;
     }
 ```
 
-`print_r` now shows the full structure:
-
-<SignedCMS />
-
-That looks much better, and because the wrapper is built on `Constructed`, we get array access, iteration, counting, and `getEncoded()` for free.
+That's the right idea, but now `print_r()` throws our own `Not written yet` exception. phpseclib thinks the CMS has been modified, so it's trying to re-encode it with `toString()`, which is still just a placeholder. The next step explores why that is.
 
 ### Step 3: Preserving the cached encoding
 
-There's a subtle problem with what we just did. With the original `load()` method, `strlen($cms->getEncoded())` returned 14223. With the new one, it returns 0.
+With the original `loadString()` method, `$cms->hasEncoded()` returned `true` and `strlen($cms->getEncoded())` returned 14223. With the new one, `hasEncoded()` returns `false`.
 
-The reason: assigning to `$result->cms['content']` invalidated the cached encoding (see [Cache Invalidation](#cache-invalidation) on the previous page). From `Constructed`'s perspective, we just modified the structure, and the cached bytes no longer reflect what's in memory.
+The reason: assigning to `$result['content']` invalidated the cached encoding (see [Cache Invalidation](detail-constructed.mdx#cache-invalidation) on the previous page). From `Constructed`'s perspective, we just modified the structure, and the cached bytes no longer reflect what's in memory. So `compile()`, which `print_r()` triggers, tries to re-encode it with `toString()`.
+
+Writing `toString()` would get rid of the exception but not the problem. The CMS would be re-encoded and re-loaded every time it was accessed, and `getEncoded()` wouldn't necessarily return the bytes that were loaded.
 
 But we *know* the assignment didn't actually change anything - we replaced the inner blob with a decoded version of the same bytes. The fix is to suspend cache invalidation during the swap:
 
 ```php
-    public static function load(string $cms): self
+    private static function loadString(string $cms): Constructed
     {
-        $result = new self();
         $decoded = ASN1::decodeBER(ASN1::extractBER($cms));
-        $result->cms = ASN1::map($decoded, Maps\ContentInfo::MAP);
-        $decoded = ASN1::decodeBER($result->cms['content']);
+        $result = ASN1::map($decoded, Maps\ContentInfo::MAP);
+        $decoded = ASN1::decodeBER($result['content']);
         ASN1::disableCacheInvalidation();
-        $result->cms['content'] = ASN1::map($decoded, Maps\SignedData::MAP);
-        ASN1::enableCacheInvalidation();
+        try {
+            $result['content'] = ASN1::map($decoded, Maps\SignedData::MAP);
+        } finally {
+            ASN1::enableCacheInvalidation();
+        }
         return $result;
     }
 ```
 
-`getEncoded()` now returns 14223 again.
+Cache invalidation is a global setting, so the `finally` makes sure it's turned back on even if the CMS can't be decoded.
+
+`getEncoded()` returns 14223 bytes again, and `print_r()` shows the full structure:
+
+<SignedCMS />
+
+That looks much better, and because the class extends `Structure`, we get array access, iteration and counting for free.
 
 ### Step 4: Wiring up the parent pointer
 
@@ -187,37 +131,38 @@ One more thing to fix. Try modifying the loaded structure:
 
 ```php
 $cms = SignedData::load(file_get_contents('signed.p7m'));
-echo strlen($cms->getEncoded()) . "\n";
-unset($cms['content']['signerInfos']);
-echo strlen($cms->getEncoded()) . "\n";
+var_dump($cms->hasEncoded());
+$cms['content']['signerInfos'] = [];
+var_dump($cms->hasEncoded());
 ```
 
-Both lines print 14223 - even though we just deleted `signerInfos` from the inner structure.
+Both lines print `bool(true)` - even though we just removed every signer from the inner structure. `getEncoded()` would still return the original 14223 bytes, signers and all.
 
 The problem is in how cache invalidation propagates. When a child `Constructed` is modified, it walks up the parent chain invalidating each ancestor's cache. But the inner `SignedData` we attached in step 2 has no parent pointer - `ASN1::map()` doesn't know about the surrounding `ContentInfo`. So the walk stops at `$cms['content']` and never reaches the outer object.
 
 We have to wire the parent pointer manually:
 
 ```php
-    public static function load(string $cms): self
+    private static function loadString(string $cms): Constructed
     {
-        $result = new self();
         $decoded = ASN1::decodeBER(ASN1::extractBER($cms));
-        $result->cms = ASN1::map($decoded, Maps\ContentInfo::MAP);
-        $decoded = ASN1::decodeBER($result->cms['content']);
+        $result = ASN1::map($decoded, Maps\ContentInfo::MAP);
+        $decoded = ASN1::decodeBER($result['content']);
         ASN1::disableCacheInvalidation();
-        $result->cms['content'] = ASN1::map($decoded, Maps\SignedData::MAP);
-        $result->cms['content']->parent = $result->cms;
-        $result->cms['content']->key = 'parent';
-        $result->cms['content']->depth = $result->cms->depth;
-        ASN1::enableCacheInvalidation();
+        try {
+            $result['content'] = ASN1::map($decoded, Maps\SignedData::MAP);
+            $result['content']->parent = $result;
+            $result['content']->key = 'content';
+        } finally {
+            ASN1::enableCacheInvalidation();
+        }
         return $result;
     }
 ```
 
-`key` and `depth` aren't strictly required for cache invalidation in this example, but setting them keeps the tree consistent and avoids surprises elsewhere.
+`key` isn't required for cache invalidation, but setting it keeps the tree consistent and avoids surprises elsewhere.
 
-Loading is now correct. On to constructing from scratch.
+The second line now prints `bool(false)`. Loading is now correct. On to constructing from scratch.
 
 ## Constructing in Memory
 
@@ -226,7 +171,7 @@ Loading from bytes is one entry point; the other is building a CMS from nothing.
 ```php
     public function __construct(string $data)
     {
-        $this->cms = [
+        $this->constructed = [
             'contentType' => 'id-signedData',
             'content' => [
                 'version' => 'v1',
@@ -246,49 +191,44 @@ Two things about this are worth pointing out.
 **load() and __construct() now disagree on signature.** `load()` calls `new self()` with no arguments; the constructor now requires `$data`. We could special-case it (`new self('')`), but that pattern doesn't generalize - a class with no sensible default for its constructor argument has nothing to fall back on. The reliable answer is to bypass the constructor entirely in `load()`:
 
 ```php
-$r = new \ReflectionClass(__CLASS__);
-$result = $r->newInstanceWithoutConstructor();
+    public static function load(string|array|Constructed $cms): self
+    {
+        $result = (new \ReflectionClass(self::class))->newInstanceWithoutConstructor();
+        $result->constructed = is_string($cms) ? self::loadString($cms) : $cms;
+        return $result;
+    }
 ```
 
 **The constructor builds a plain array, not Constructed objects.** Beyond the syntactic convenience, this is forced by how `Constructed` works: a `Constructed` object represents bytes that have been (or will be) parsed by the ASN.1 decoder, and you can't directly instantiate one from a literal. Arrays are the natural input format for the encoder, so we keep things in array form until we need otherwise.
 
-The trade-off is that `$this->cms` is now sometimes an array and sometimes a `Constructed`, and most of the wrapper's methods only know how to talk to the latter. If you do this:
+The trade-off is that `$this->constructed` is now sometimes an array and sometimes a `Constructed`. This is what `compile()` is for: it converts the array form into a `Constructed` on demand, so that callers always see a uniform interface. But it needs `toString()` to do that. Without it, this throws an exception:
 
 ```php
 $cms = new SignedData('hello, world!');
-print_r($cms);
+echo strlen($cms->getEncoded());
 ```
 
-you get an error.
-
-This is where `compile()` finally earns its keep. Its job is to convert the array form into a `Constructed` on demand, so that callers always see a uniform interface:
+So let's write it:
 
 ```php
-    private function compile(): void
+    public function toString(array $options = []): string
     {
-        if (!$this->cms instanceof Constructed) {
-            $temp = [
-                'contentType' => $this->cms['contentType'],
-                'content' => new Element(ASN1::encodeDER($this->cms['content'], Maps\SignedData::MAP)),
-            ];
-            $cms = ASN1::encodeDER($temp, Maps\ContentInfo::MAP);
-            $this->cms = self::load($cms)->cms;
-            return;
+        if ($this->hasEncoded()) {
+            return $this->constructed->getEncoded();
         }
-        if (!$this->cms->hasEncoded()) {
-            ASN1::encodeDER($this->cms['content'], Maps\SignedData::MAP);
-            $cms = ASN1::encodeDER($this->cms, Maps\ContentInfo::MAP);
-            $temp = self::load($cms);
-            $this->cms = $temp->cms;
-        }
+        $content = ASN1::encodeDER($this->constructed['content'], Maps\SignedData::MAP);
+        return ASN1::encodeDER([
+            'contentType' => $this->constructed['contentType'],
+            'content' => new Element($content),
+        ], Maps\ContentInfo::MAP);
     }
 ```
 
-The first branch handles the array-form case: encode the inner SignedData, wrap it in a ContentInfo, then `load()` the result so we end up with a properly-wired `Constructed` tree. The second branch handles the case where `$this->cms` is already a `Constructed` but lacks a cached encoding (e.g., after a modification) - the same `load()`-after-encode round trip refreshes the tree.
+This is `loadString()` in reverse: encode the inner SignedData, then wrap it in a `ContentInfo`. It has to be done in two steps for the same reason that decoding did - `Maps\ContentInfo::MAP` doesn't say what `content` is. It works on arrays and `Constructed` objects alike, so it covers new and modified CMS's both. If nothing's been changed since the CMS was loaded, the original bytes are returned as is.
 
-Why bounce through `load()` instead of just keeping the array? Because everything we did in the loading section - the cache wiring, the parent pointer - lives in `load()`. Funneling new objects through it means we don't have to duplicate any of that logic.
+`compile()` calls `toString()` with `['binary' => true]`. Our `toString()` always returns binary so it can ignore that, but if yours returns PEMs by default, as `X509`'s does, it should check for it.
 
-After `compile()`:
+With `toString()` in place:
 
 ```php
 $cms = new SignedData('hello, world!');
@@ -296,7 +236,7 @@ echo strlen($cms->getEncoded()); // 54
 print_r($cms);                   // shows the same structure as a loaded CMS
 ```
 
-You might wonder why we don't just special-case `__debugInfo()` to handle the array case directly. We could, but it would diverge from how a loaded CMS looks, and it wouldn't help `getEncoded()`, `count()`, iteration, or anything else. `compile()` solves all of them at once.
+Why does `compile()` bounce through `load()` instead of just keeping the array? Because everything we did in the loading section - the cache wiring, the parent pointer - lives in `load()`. Funneling new objects through it means none of that logic has to be duplicated.
 
 ## Replacing Children with Custom Classes
 
@@ -306,39 +246,52 @@ The mechanism for this is `ASN1::map()`'s third parameter: a rules array that le
 
 ### The Signer class
 
-`Signer` reuses the same skeleton as `SignedData`, with three small changes: the field is `$signer` instead of `$cms`, it's `public` so `SignedData` can wire up parent pointers from outside, and `load()` operates on a `SignerInfo` map rather than a `ContentInfo` map:
+`Signer` is a `Structure` too, and it's simpler than `SignedData` because there's no second map to apply:
 
 ```php
-    public static function load(string $encoded): self
+class Signer extends Structure
+{
+    public static function load(string|array|Constructed $signer): self
     {
-        $r = new \ReflectionClass(__CLASS__);
-        $result = $r->newInstanceWithoutConstructor();
-        $decoded = ASN1::decodeBER($encoded);
-        $result->signer = ASN1::map($decoded, Maps\SignerInfo::MAP);
+        $result = new self();
+        $result->constructed = is_string($signer) ? self::loadString($signer) : $signer;
         return $result;
     }
+
+    private static function loadString(string $signer): Constructed
+    {
+        return ASN1::map(ASN1::decodeBER($signer), Maps\SignerInfo::MAP);
+    }
+
+    public function toString(array $options = []): string
+    {
+        return ASN1::encodeDER($this->constructed, Maps\SignerInfo::MAP);
+    }
+
+    // validateSignature() and any other helper methods would go here
+}
 ```
 
-### Hooking it into SignedData::load()
+### Hooking it into SignedData
 
 We pass a rule for the `signerInfos` field that points at a method on `SignedData`:
 
 ```php
-    public static function load(string $cms): self
+    private static function loadString(string $cms): Constructed
     {
-        $r = new \ReflectionClass(__CLASS__);
-        $result = $r->newInstanceWithoutConstructor();
         $decoded = ASN1::decodeBER(ASN1::extractBER($cms));
-        $result->cms = ASN1::map($decoded, Maps\ContentInfo::MAP);
-        $decoded = ASN1::decodeBER($result->cms['content']);
-        ASN1::disableCacheInvalidation();
+        $result = ASN1::map($decoded, Maps\ContentInfo::MAP);
+        $decoded = ASN1::decodeBER($result['content']);
         $rules = [];
-        $rules['signerInfos'] = [self::class, 'mapInSigners'];
-        $result->cms['content'] = ASN1::map($decoded, Maps\SignedData::MAP, $rules);
-        $result->cms['content']->parent = $result->cms;
-        $result->cms['content']->key = 'parent';
-        $result->cms['content']->depth = $result->cms->depth;
-        ASN1::enableCacheInvalidation();
+        $rules['signerInfos'] = self::mapInSigners(...);
+        ASN1::disableCacheInvalidation();
+        try {
+            $result['content'] = ASN1::map($decoded, Maps\SignedData::MAP, $rules);
+            $result['content']->parent = $result;
+            $result['content']->key = 'content';
+        } finally {
+            ASN1::enableCacheInvalidation();
+        }
         return $result;
     }
 ```
@@ -346,44 +299,26 @@ We pass a rule for the `signerInfos` field that points at a method on `SignedDat
 The `mapInSigners` callback receives the `signerInfos` `Constructed` and replaces each child with a `Signer`, wiring up the parent pointers as it goes:
 
 ```php
-    public static function mapInSigners(Constructed $signers): void
+    private static function mapInSigners(Constructed $signers): void
     {
         ASN1::disableCacheInvalidation();
-        for ($i = 0; $i < count($signers); $i++) {
-            $signers[$i] = Signer::load((string) $signers[$i]->getEncoded());
-            $signers[$i]->signer->parent = $signers;
-            $signers[$i]->signer->depth = $signers->depth + 1;
-            $signers[$i]->signer->key = $i;
+        try {
+            for ($i = 0; $i < count($signers); $i++) {
+                $signer = Signer::load($signers[$i]->getEncoded());
+                $signer->constructed->parent = $signers;
+                $signer->constructed->depth = $signers->depth + 1;
+                $signer->constructed->key = $i;
+                $signers[$i] = $signer;
+            }
+        } finally {
+            ASN1::enableCacheInvalidation();
         }
-        ASN1::enableCacheInvalidation();
     }
 ```
 
-### A patch to phpseclib
+`$constructed` is protected, but `SignedData` can still get to `Signer`'s because they both inherit it from `Structure`.
 
-For `Signer` objects to be re-encodable as part of the larger structure, `ASN1::encodeDER()` needs to recognize them. Currently, it has a hardcoded list of types it can handle, and `Signer` isn't on it. You'll need to patch `File/ASN1.php`:
-
-```php
-#
-#-----[ FIND ]------------------------------------------
-# in the encode_der() method
-#
-        if ($source instanceof X509 || $source instanceof CRL || $source instanceof Signer || $source instanceof Recipient || $source instanceof EncryptedKey) {
-            return $source->getEncoded();
-        }
-#
-#-----[ REPLACE WITH ]----------------------------------
-#
-        if ($source instanceof X509 || $source instanceof CRL || $source instanceof Signer || $source instanceof Recipient || $source instanceof EncryptedKey || $source instanceof \Signer) {
-            return $source->getEncoded();
-        }
-```
-
-This is one of the rougher edges of the current API - see [Open Issues](#open-issues).
-
-### compile() for Signer
-
-One more piece. Try this:
+That's all there is to it. `ASN1::encodeDER()` and `toArray()` know what to do with a `Structure` inside of another structure, so there's nothing to register, and `compile()` takes care of re-encoding a `Signer` that's been modified:
 
 ```php
 $cms = SignedData::load(file_get_contents('signed.p7m'));
@@ -394,26 +329,17 @@ $cms = SignedData::load($cms->getEncoded());
 echo $cms['content']['signerInfos'][0]['sid']['issuerAndSerialNumber']['issuer']['rdnSequence'][0][0]['value'];
 ```
 
-It throws an error. The reason is that `Signer` inherits the empty `compile()` method from the skeleton, and after the modification it has no way to refresh its cached encoding before the round trip. The fix is a `Signer`-flavored `compile()`:
+Both lines print `US`.
 
-```php
-    private function compile(): void
-    {
-        if (!$this->signer instanceof Constructed || !$this->signer->hasEncoded()) {
-            $encoded = ASN1::encodeDER($this->signer, Maps\SignerInfo::MAP);
-            $temp = self::load($encoded);
-            $this->signer = $temp->signer;
-        }
-    }
-```
+### Structures that shouldn't be expanded
 
-Simpler than `SignedData::compile()` because there's no nested `Constructed` to deal with - just a single round trip through the encoder.
+`print_r()` and `toArray()` on a `SignedData` expand the `Signer` objects inside of it. That's not always what you want. A certificate inside of a CMS, for example, is easier to read as a PEM. If your class is like that, extend `\phpseclib4\File\Common\NonExpandableStructure` instead of `Structure`, as `X509` and `CRL` do. When it's inside of something else, `print_r()` will show its string representation and `toArray()` will leave it as an object. Calling either one directly on it still expands it.
 
-## Open Issues
+## Rough Edges
 
-What's been built works, and the same patterns are used throughout phpseclib for `X509`, `CRL`, `CSR`, and the various CMS classes. But as you may have noticed walking through this example, the API for building on `Constructed` is more low-level than it should be. Specific rough spots:
+What's been built works, and the same patterns are used throughout phpseclib for `X509`, `CRL`, `CSR`, and the various CMS classes. `Structure` takes care of the boilerplate, but some of what's left is still more low-level than it should be:
 
-- **`File/ASN1.php` has a hardcoded list of recognized wrapper types.** Adding a new wrapper requires patching phpseclib itself, as we saw above. A registration mechanism — or duck-typing on `getEncoded()` - would let user code add wrappers without modifying the library.
-- **The skeleton is boilerplate.** Every wrapper around `Constructed` reimplements the same `ArrayAccess`, `Iterator`, and `Countable` delegations, plus the same pass-throughs for `getEncoded()`, `hasEncoded()`, `toArray()`, and `__debugInfo()`. None of that varies between wrapper classes, and a trait or base class could absorb it. `compile()` and `load()` would still need to be implemented per class - those are where the actual schema-specific logic lives - but everything else is mechanical.
+- **Parent pointers have to be wired up by hand.** Forget one and changes are silently lost, as we saw in [step 4](#step-4-wiring-up-the-parent-pointer).
+- **Cache invalidation is a global switch.** Replacing a blob with a decoded version of the same bytes means turning it off and remembering to turn it back on.
 
-This walkthrough is just scratching the surface - there's plenty more involved in a full `SignedData` implementation - but it should be enough to show both the shape of the work and where the friction lives.
+This walkthrough is just scratching the surface - there's plenty more involved in a full `SignedData` implementation - but it should be enough to show the shape of the work.

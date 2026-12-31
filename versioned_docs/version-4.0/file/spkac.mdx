@@ -141,3 +141,5 @@ SPKAC's are always self-signed and can be validated thusly:
 $spkac = SPKAC::load('...');
 echo $spkac->validateSignature() ? 'valid' : 'invalid';
 ```
+
+That shows that whoever made the SPKAC has the private key for the public key that's in it. It doesn't show who they are, and an SPKAC has no name in it to check, so who the key belongs to needs to be established some other way before a certificate is issued for it.

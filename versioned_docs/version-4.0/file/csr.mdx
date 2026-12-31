@@ -429,3 +429,5 @@ CSR's are always self-signed and can be validated thusly:
 $csr = CSR::load('...');
 echo $csr->validateSignature() ? 'valid' : 'invalid';
 ```
+
+That shows that whoever made the CSR has the private key for the public key that's in it. It doesn't show who they are. Anyone can make a CSR with any name in it so the name, and anything else in the CSR, needs to be checked some other way before a certificate is issued for it. [Creating an X.509 certificate from a CSR](x509.mdx#from-a-csr) shows how to remove or replace what the CSR asked for.

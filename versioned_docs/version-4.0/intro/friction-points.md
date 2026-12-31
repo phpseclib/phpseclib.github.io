@@ -28,27 +28,41 @@ phpseclib can't tell you whether or not an SSH server's host key is the right on
 - **The same RSA key can be returned with different prefixes.** The prefix is the signature algorithm that was negotiated, so an RSA key can start with `rsa-sha2-256`, `rsa-sha2-512` or `ssh-rsa`, whereas OpenSSH's `known_hosts` always uses `ssh-rsa`. The base64-encoded part is the same either way, so compare that.
 - **A server can have more than one host key.** phpseclib only gets one of them and which one depends on the algorithms that were negotiated. So if you saved a server's RSA key and an Ed25519 key is later added to that server then phpseclib will return the Ed25519 key and it'll look like the key changed, even though the RSA key is still valid. To avoid that, ask for the type of key that you saved.
 
-This does all three:
+`expectServerPublicHostKey()` does all three. It takes the key in the format `getServerPublicHostKey()` returns or in OpenSSH's format (`ssh-rsa AAAA...`), asks the server for that type of key and, if the key doesn't match or its signature isn't valid, throws an exception before anything is sent to the server:
 
 ```php
 use phpseclib4\Net\SSH2;
 
-$expected = 'ssh-rsa AAAA...';
-
-$type = explode(' ', $expected)[0];
-
 $ssh = new SSH2('www.domain.tld');
-$ssh->setPreferredAlgorithms([
-    'hostkey' => $type === 'ssh-rsa' ? ['rsa-sha2-512', 'rsa-sha2-256'] : [$type]
-]);
-$actual = $ssh->getServerPublicHostKey(); // null if the signature isn't valid
-if ($actual === null || explode(' ', $actual)[1] !== explode(' ', $expected)[1]) {
-    throw new \Exception('Host key verification failed');
-}
+$ssh->expectServerPublicHostKey('ssh-rsa AAAA...');
 $ssh->login('username', 'password');
 ```
 
+More than one key can be passed, eg. while a server's key is being replaced. Fingerprints can't be used: the key type can't be gotten from one, so phpseclib can't ask the server for that type of key.
+
 If the server no longer has a key of that type then an exception is thrown. Don't just save whatever key the server is using now. Confirm that it's the right one some other way first.
+
+### Why unknown keys aren't rejected
+
+OpenSSH asks you whether to trust a server the first time you connect to it, and paramiko refuses to connect unless the server's key is already in `known_hosts`. phpseclib does neither, on purpose.
+
+phpseclib can't ask, because there's usually no one at a terminal to ask: it's often running in a web request or a cron job. And rejecting unknown keys by default assumes there's a `known_hosts` file that someone has already filled in, which often isn't the case. Think of a web app on shared hosting, connecting to a server that its users typed in, with its settings kept in a database. Rejecting by default would mean that the first connection could only be made by getting the key some other way and pasting it into the application. Faced with that, many people would turn checking off entirely, which is worse than checking on first use.
+
+phpseclib doesn't read `~/.ssh/known_hosts` either. Which file that is depends on which user PHP runs as, so the same code would check keys on a developer's machine and not in production. And checking only the hosts that happen to be listed would reject a changed key for some servers while still accepting any key for the rest.
+
+In a web application, the first-use prompt can be done across two page loads instead:
+
+1. Call `getServerPublicHostKey()` (which doesn't log in), show the user the key's fingerprint and ask whether it's the right server.
+2. If they confirm, save the key with the rest of the connection settings. Every connection after that, including unattended ones, checks the key, as shown above, before calling `login()`.
+
+The fingerprint, in the same format that `ssh-keygen -l` uses, can be gotten like this:
+
+```php
+$key = base64_decode(explode(' ', $ssh->getServerPublicHostKey())[1]);
+echo 'SHA256:' . rtrim(base64_encode(hash('sha256', $key, true)), '=');
+```
+
+For anyone reviewing an application that uses phpseclib: phpseclib accepting a host key that hasn't been checked isn't a bug in phpseclib. Checking it is the application's job, as with any SSH library used without a `known_hosts` file. The thing to look for is whether the application compares the key with one it saved, and whether it does so before calling `login()`.
 
 ## Timeouts and interrupted transfers
 
@@ -61,13 +75,63 @@ if ($ssh->isTimeout()) {
 }
 ```
 
-The default timeout is 10 seconds so this can happen with any slow command. It can be changed with [`$ssh->setTimeout()`](../ssh2/commands.md#settimeout). Also, `$ssh->getExitStatus()` returns `null` if no exit status was received, so make sure you're not treating that as success (ie. `null == 0` is true).
+The default timeout is 10 seconds so this can happen with any slow command. It can be changed with [`$ssh->setTimeout()`](../ssh2/commands.md#settimeout). Also, `$ssh->getExitStatus()` returns `null` if no exit status was received, so make sure you're not treating that as success (ie. `null == 0` is true):
+
+```php
+$output = $ssh->exec('...');
+if ($ssh->getExitStatus() !== 0) {
+    throw new \Exception('Command failed or no exit status was received');
+}
+```
+
+Servers don't have to send an exit status, and if the command timed out then there won't be one yet. Keep in mind, too, that the exit status and the output are whatever the server says they are. A compromised server can say that a command succeeded when it didn't.
 
 When an SFTP or SCP transfer is interrupted the part that was transferred is left in place, be it the local file that `get()` was writing to or the remote file that `put()` was writing to. That's what makes resuming possible but it also means that a file existing doesn't mean it's complete. If something else might use the file before you've had a chance to deal with the exception then transfer it to a temporary name and rename it afterwards:
 
 ```php
 $sftp->get('filename.remote', 'filename.local.tmp');
 rename('filename.local.tmp', 'filename.local');
+```
+
+## Text from the server
+
+Anything the server sends should be treated like any other untrusted input. If you put it in a shell command, an SQL query, an HTML page or a log then escape it for wherever it's going. That includes more than command output and file contents:
+
+- `$ssh->exec()`, `$ssh->read()` and `$ssh->getStdError()`
+- file names and directory listings from SFTP and SCP
+- `$ssh->getServerIdentification()`, `$ssh->getBannerMessage()`, `$ssh->getDebugMessages()` and `$sftp->getSFTPErrors()`
+- the messages of some exceptions. For example, if an SFTP operation fails then the exception message includes the error message the server sent.
+
+The last one is easy to miss because it's common to log exception messages as-is. A malicious server could put a line break in one to add a fake line to your log, or escape codes that do things to the terminal of whoever views the log. If that's a concern then strip control characters out first:
+
+```php
+$message = preg_replace('#[\x00-\x1F\x7F]#', '?', $e->getMessage());
+```
+
+File names need particular care if you're copying files from the server, because they become local paths. A real server can't send a name with a slash in it but a malicious one could try `../../../etc/cron.d/evil`, or a name like `..`. On Windows, a backslash in a name is also a problem since it's treated as a separator. So check each part of every name before using it:
+
+```php
+$localDir = '/var/backup';
+foreach ($sftp->nlist('.', true) as $file) {
+    $parts = explode('/', $file);
+    if (in_array(end($parts), ['.', '..'], true)) {
+        continue;
+    }
+    foreach ($parts as $part) {
+        if (
+            in_array($part, ['', '.', '..'], true) ||
+            str_contains($part, "\0") ||
+            (DIRECTORY_SEPARATOR === '\\' && str_contains($part, '\\'))
+        ) {
+            throw new \Exception('Unexpected file name: ' . json_encode($file));
+        }
+    }
+    $local = "$localDir/$file";
+    if (!is_dir(dirname($local))) {
+        mkdir(dirname($local), 0755, true);
+    }
+    $sftp->get($file, $local);
+}
 ```
 
 ## Timing attacks
@@ -92,6 +156,10 @@ if ($key instanceof RSA && $key->getLength() > 4096) {
 }
 ```
 
+phpseclib doesn't have a lower limit either, since a minimum is a policy decision and old keys can be smaller. If you need one, check for it the same way: best practices would dictate rejecting RSA keys smaller than 2048 bits.
+
+If you need to know whether two keys are the same, compare their complete encodings (eg. `$key->toString('PKCS8')`), not just the public point. EC keys can carry their own curve parameters, so someone can take another person's public point, keep the curve but change its base point, and end up with a key that they know the private key for. That key would match on `getEncodedCoordinates()` but its PKCS8 encoding would be different. (`getFingerprint()` throws an exception for it since OpenSSH doesn't support curves without a name.)
+
 That doesn't help with password-protected keys, since the work has already been done by the time `load()` returns. For those, limit how often someone can make you do it. See also [Public Keys - Best Practices](../publickeys/overview.mdx#best-practices), which discusses which algorithms to use as well.
 
 ## X.509 validation
@@ -104,8 +172,18 @@ What it doesn't tell you is if the certificate should be accepted for what you'r
 - **It doesn't check what the certificate is for.** A certificate that's only supposed to be used for client authentication will pass even if it's a server that's using it.
 - **It doesn't check for revocation unless you set it up.** See [Using CRLs in practice](../file/crl.mdx#using-crls-in-practice).
 - **Anything passed to `X509::addCA()` is trusted.** So don't add intermediate certificates that came from whoever you're trying to validate. If you do then they can vouch for themselves.
+- **The CA store and the settings are for the whole process.** `X509::addCA()`, `ignoreKeyUsage()`, `setTargetValidationDate()`, the callbacks and the like are static, so in a long-running worker (Swoole, RoadRunner, FrankenPHP's worker mode, a queue worker) they stay set for later requests and are shared by concurrent coroutines. Best practices would dictate setting them up once, at startup, and calling `X509::clearCAStore()` before loading a different set of CAs.
 
 See [Signatures](../file/x509.mdx#signatures) for the full list of what is and isn't checked.
+
+## PFX files
+
+- **A PFX without a MAC still loads.** The MAC is what tells you that a PFX hasn't been changed, so check [`$pfx->hasMAC()`](../file/pfx.mdx#hasmac) if you need to know that.
+- **Bags that can't be decrypted are skipped.** A PFX can use more than one password, so phpseclib loads what it can. [`$pfx->getSkippedBags()`](../file/pfx.mdx#getskippedbags) tells you what it couldn't load.
+
+## Signatures aren't unique
+
+phpseclib only accepts DER encoded ECDSA and DSA signatures, so you can't make a second valid signature by changing how it's encoded. Even so, for ECDSA, if `(r, s)` is a valid signature then so is `(r, n - s)`. Both OpenSSL and phpseclib accept both. If you're detecting replays or removing duplicates, base it on the message that was signed (or a hash of it), not on the signature.
 
 ## Static Analysis
 

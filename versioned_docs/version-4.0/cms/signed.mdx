@@ -333,4 +333,12 @@ $signer->validateSignature(false);
 ```
 `validateSignature()` will also return false if the key usage extension on the signing certificate isn't set appropriately (eg. if neither `digitalSignature` or `nonRepudiation` are set). This key usage check can be disabled by calling `X509::ignoreKeyUsage()`.
 
+When there are signed attributes, `validateSignature()` will also return false if:
+
+- the `id-messageDigest` attribute doesn't match the content
+- the `id-contentType` attribute is missing or doesn't match the content's type, as [RFC 5652](https://datatracker.ietf.org/doc/html/rfc5652#section-5.6) requires
+- there's an `id-aa-CMSAlgorithmProtection` attribute and its algorithms don't match the signer's, as [RFC 6211](https://datatracker.ietf.org/doc/html/rfc6211#section-3.1) requires
+
+`$cms->validateSignature()` only returns true if every signer's signature is valid.
+
 Note that although there are multiple methods to add signers there's only one method to verify signatures. phpseclib's `validateSignature()` method is ESS aware whereas `openssl_cms_verify()` isn't. What that means is that if an ESS signature is detected and the ESS signature isn't valid whereas the regular signature is then phpseclib's `validateSignature()` will fail whereas `openssl_cms_verify()` won't. The reason for this failure, in this scenario, isn't because the signature is actually invalid but because the signing certificate wouldn't be locatable. eg. `$signer->getCertificate()` would return nothing because it's looking for a certificate that matches the ESS criteria and it wouldn't be able to find such a certificate.

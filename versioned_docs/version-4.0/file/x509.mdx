@@ -418,7 +418,7 @@ Certificate authority certificates can be downloaded from [curl - SSL CA Certifi
 - `true` (default): a self-signed cert returns `false` unless that cert is also in the CA store. This is what you want for normal verification flows.
 - `false`: a self-signed cert verifies if its signature is valid against its own public key. Useful for inspecting or accepting self-signed certs without first loading them as CAs.
 
-`addCA()` can be called more than once to build up a trust store; each call appends a new trust root. It accepts a PEM/DER string, the same nested-array structure that `ASN1::decodeBER()` returns, a `\phpseclib4\File\ASN1\Constructed` instance, or an already-loaded `X509` object. To inspect or reset the store there's `X509::getCAs()`, which returns the current store as an array of `X509` objects, and `X509::clearCAStore()`, which removes all loaded CAs (most useful in tests).
+`addCA()` can be called more than once to build up a trust store; each call appends a new trust root. It accepts a PEM/DER string, the same nested-array structure that `ASN1::decodeBER()` returns, a `\phpseclib4\File\ASN1\Constructed` instance, or an already-loaded `X509` object. To inspect or reset the store there's `X509::getCAs()`, which returns the current store as an array of `X509` objects, and `X509::clearCAStore()`, which removes all loaded CAs, along with any issuers that were downloaded.
 
 `validateSignature()` takes the date into consideration when validating the signature. If you want to change the date to some date other than the current date you can do so by calling `X509::setTargetValidationDate()`. That function has one required parameter - `$date` - which can be either an instance of `\DateTimeInterface` or a string. If it's a string it'll passed to the [constructor of `\DateTime`](https://www.php.net/manual/en/datetime.construct.php) and parsed by that.
 
@@ -441,7 +441,9 @@ X509::setURLFetchCallback(function (string $host, string $ip, int $port, string 
     return $public !== false; // public address -> allow; internal/reserved -> deny
 });
 ```
-The callback receives the resolved IP, host, port, and scheme, and returns true to allow the connection or false to block it.
+The callback receives the resolved IP, host, port, and scheme, and returns true to allow the connection or false to block it. IPv4-mapped IPv6 addresses (eg. `::ffff:127.0.0.1`) are given to the callback as the IPv4 address that they connect to.
+
+If your network uses NAT64, addresses in `64:ff9b::/96` reach IPv4 addresses too. `filter_var()` doesn't treat those as private or reserved, so a callback on such a network should reject them as well.
 
 While it may be tempting to just have that function always return true (it would certainly be simpler!) doing so would enable a maliciously crafted certificate to point to an address on the host's own network (eg. loopback, a cloud metadata endpoint such as 169.254.169.254, an internal-only service, etc) turning validation into a [server-side request forgery](https://en.wikipedia.org/wiki/Server-side_request_forgery) vector.
 
@@ -462,7 +464,7 @@ By default name constraints are checked when a signature is validated, too. To d
 - The certificate's signature is verified with that CA's public key. RSA (PKCS#1 v1.5 and PSS), DSA, ECDSA, Ed25519 and Ed448 signatures are supported.
 - The certificate has to be valid on the target validation date (see `X509::setTargetValidationDate()` above; passing `null` turns this check off).
 - If a CRL lookup callback has been set with `X509::setCRLLookupCallback()` it's called with the certificate's CRL distribution point URL and serial number. Without one, revocation isn't checked.
-- If none of the CAs in the store issued the certificate and the URL fetch callback allows it, the issuer is downloaded from the AIA URL and validated the same way, up to the recursion limit. A downloaded issuer also has to be a CA: its basic constraints extension has to have cA set and its key usage extension has to include keyCertSign, unless those checks have been turned off.
+- If none of the CAs in the store issued the certificate and the URL fetch callback allows it, the issuer is downloaded from the AIA URL and validated the same way, up to the recursion limit. A downloaded issuer also has to be a CA: its basic constraints extension has to have cA set and its key usage extension has to include keyCertSign, unless those checks have been turned off. Downloaded issuers aren't added to the CA store. They're kept so that they needn't be downloaded again, but they're validated again, dates and revocation included, every time they're used.
 - Path length constraints are enforced across the whole chain, CAs from the store included.
 - Name constraints are enforced across the whole chain, CAs from the store included, for dNSName, rfc822Name, directoryName and iPAddress names. A certificate with a name of a type that's constrained but that phpseclib can't check, such as a URI, is rejected. When there's no dNSName in the subjectAltName, a common name that looks like a host name is checked as one, since `validateURL()` falls back to the common name.
 - With `validateSignature(false)` a self-signed certificate is validated against its own public key. That only shows the certificate hasn't been tampered with, not that it should be trusted.

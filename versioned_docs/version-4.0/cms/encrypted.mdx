@@ -204,6 +204,7 @@ Here's how one would change it from using OAEP padding to PKCS1 padding:
 ```php
 $x509->setPadding(RSA::ENCRYPTION_PKCS1);
 ```
+The padding used for decryption is whatever the message says. With PKCS1 padding, whether or not `withKey()` throws an exception can be used to decrypt the key ([Bleichenbacher's attack](https://en.wikipedia.org/wiki/Adaptive_chosen-ciphertext_attack)) so, when decrypting messages from people you don't trust, best practices would dictate checking that `$recipient['keyEncryptionAlgorithm']['algorithm']` is `id-RSAES-OAEP` before calling `withKey()`.
 Trying to call `$x509->setPadding()` on an X.509 certificate with an EC PublicKey will result in a PHP Exception being thrown.
 
 Also, note that OpenSSL, in particular, won't use the key for _any_ encryption if it's a PSS RSA key. Consequently, if you had an existing X.509 certificate with an RSA PSS public key that you wanted to use you'd need to re-attach the public key to it as a RSA PKCS1 key. Doing this would also require the key be re-signed.

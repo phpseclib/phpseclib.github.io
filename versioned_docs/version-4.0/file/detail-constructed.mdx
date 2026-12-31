@@ -220,8 +220,8 @@ echo "Time: " . (microtime(true) - $start) . "s\n";
 echo "Peak Memory: " . (memory_get_peak_usage() / 1024 / 1024) . "MB\n";
 ```
 
-- **Time:** ~2.0s to load, 0.01s to search.
-- **Peak Memory:** ~323MB
+- **Time:** ~1.6s to load, 0.01s to search.
+- **Peak Memory:** ~196MB
 
 #### Strategy 2: Standard Lazy Loading
 
@@ -238,7 +238,7 @@ echo "Peak Memory: " . (memory_get_peak_usage() / 1024 / 1024) . "MB\n";
 ```
 
 - **Time:** ~0.44s for the first search, ~0.08s for the second.
-- **Peak Memory:** ~151MB
+- **Peak Memory:** ~141MB
 
 #### Strategy 3: Optimized Lazy Loading
 
@@ -255,11 +255,11 @@ echo "Peak Memory: " . (memory_get_peak_usage() / 1024 / 1024) . "MB\n";
 ```
 
 - **Time:** ~0.44s for the first search, ~0.36s for the second.
-- **Peak Memory:** ~43MB (less than [PHP's default 128M memory limit](https://www.php.net/manual/en/ini.core.php#ini.sect.resource-limits))
+- **Peak Memory:** ~42MB (less than [PHP's default 128M memory limit](https://www.php.net/manual/en/ini.core.php#ini.sect.resource-limits))
 
 ### Comparison Summary
 
-_Benchmarks performed on PHP 8.3.14_
+_Benchmarks performed on PHP 8.5.9_
 
 <SortableTable
   columns={columns}

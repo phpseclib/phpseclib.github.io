@@ -48,6 +48,38 @@ An unencrypted PFX (eg. [pfx2.der](pathname:///asn1/pfx2.der)) looks like this:
 
 If an encrypted PFX is loaded and neither `null` nor the empty string can decrypt it, `\phpseclib4\Exception\PasswordNeededException` will be thrown. If the password is wrong then `\phpseclib4\Exception\BadDecryptionException` will be thrown instead. The two are distinct so that you can prompt the user for a password in the first case and report a credential mismatch in the second.
 
+### hasMAC()
+
+Returns true if the PFX has a [MAC](https://en.wikipedia.org/wiki/Message_authentication_code). When there's a MAC it's always checked, and `\phpseclib4\Exception\BadDecryptionException` is thrown if it doesn't match. A PFX without a MAC loads all the same and, without one, there's nothing to say that unencrypted bags (often the certificates) haven't been changed. Best practices would dictate rejecting PFXs without a MAC unless you have some other way to know that they haven't been tampered with:
+
+```php
+if (!$pfx->hasMAC()) {
+    throw new \RuntimeException('PFX has no MAC');
+}
+```
+
+### getSkippedBags()
+
+[RFC 7292](https://datatracker.ietf.org/doc/html/rfc7292) lets different parts of a PFX be encrypted with different passwords. phpseclib only takes one password so, rather than failing outright, it loads what it can and skips the rest. Bags that are malformed or that use something phpseclib doesn't support are skipped too. `getSkippedBags()` returns an array listing what was skipped and why:
+
+```php
+print_r($pfx->getSkippedBags());
+```
+
+```
+Array
+(
+    [0] => Array
+        (
+            [type] => PKCS8ShroudedKeyBag
+            [reason] => Unable to read key
+        )
+
+)
+```
+
+Skipped bags aren't returned by `getAll()`, `getCertificates()` or `getPrivateKeys()` and aren't included if the PFX is saved. If a password was given, nothing could be decrypted with it and there's no MAC then `\phpseclib4\Exception\BadDecryptionException` is thrown instead since, in that case, the password is almost certainly wrong.
+
 All elements and subelements of the above PFX objects can be accessed as array elements vis-a-vis [ArrayAccess](https://www.php.net/manual/en/class.arrayaccess.php).
 
 To learn more about the capabilities afforded to the PFX class by virtue of it being a thin wrapper around \phpseclib4\File\ASN1\Constructed please refer to [Deep Dive: ASN1\Constructed Objects](detail-constructed.mdx).
