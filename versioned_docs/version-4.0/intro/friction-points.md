@@ -174,6 +174,8 @@ What it doesn't tell you is if the certificate should be accepted for what you'r
 - **Anything passed to `X509::addCA()` is trusted.** So don't add intermediate certificates that came from whoever you're trying to validate. If you do then they can vouch for themselves.
 - **The CA store and the settings are for the whole process.** `X509::addCA()`, `ignoreKeyUsage()`, `setTargetValidationDate()`, the callbacks and the like are static, so in a long-running worker (Swoole, RoadRunner, FrankenPHP's worker mode, a queue worker) they stay set for later requests and are shared by concurrent coroutines. Best practices would dictate setting them up once, at startup, and calling `X509::clearCAStore()` before loading a different set of CAs.
 
+It also returns `false` for certificates and CRLs with a critical extension that phpseclib doesn't process, as RFC 5280 requires. The ones you're most likely to run into are critical certificate policies and, in CRLs, the issuing distribution point extension, which RFC 5280 requires to be critical. If you check an extension yourself, tell phpseclib with `X509::addHandledCriticalExtension()` or `CRL::addHandledCriticalExtension()`.
+
 See [Signatures](../file/x509.mdx#signatures) for the full list of what is and isn't checked.
 
 ## PFX files
