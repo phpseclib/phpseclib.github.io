@@ -472,7 +472,7 @@ X509::removeHandledCriticalExtension('id-ce-certificatePolicies');
 - The issuer is found by comparing the certificate's issuer DN with the subject DN of each CA in the store, strictly or loosely depending on the [DN comparison](#dn-comparison) setting. If the certificate has an authority key identifier and the CA has a subject key identifier those have to match too, as does the serial number, if the authority key identifier has one.
 - The certificate's signature is verified with that CA's public key. RSA (PKCS#1 v1.5 and PSS), DSA, ECDSA, Ed25519 and Ed448 signatures are supported.
 - The certificate has to be valid on the target validation date (see `X509::setTargetValidationDate()` above; passing `null` turns this check off).
-- If a CRL lookup callback has been set with `X509::setCRLLookupCallback()` it's called with the certificate's CRL distribution point URL, its serial number and the certificate itself. Without one, revocation isn't checked. A CRL with a critical extension that the callback can't process [mustn't be used](https://datatracker.ietf.org/doc/html/rfc5280#section-5.2) to decide that a certificate isn't revoked.
+- If a CRL lookup callback has been set with `X509::setCRLLookupCallback()` it's called with the certificate's CRL distribution point URL, its serial number and the certificate itself. Without one, revocation isn't checked. A CRL with a critical extension that the callback can't process [must not be used](https://datatracker.ietf.org/doc/html/rfc5280#section-5.2) to decide that a certificate isn't revoked.
 - If none of the CAs in the store issued the certificate and the URL fetch callback allows it, the issuer is downloaded from the AIA URL and validated the same way, up to the recursion limit. A downloaded issuer also has to be a CA: its basic constraints extension has to have cA set and its key usage extension has to include keyCertSign, unless those checks have been turned off. Downloaded issuers aren't added to the CA store. They're kept so that they needn't be downloaded again, but they're validated again, dates and revocation included, every time they're used.
 - Path length constraints are enforced across the whole chain, CAs from the store included.
 - The certificate and the issuers downloaded from AIA URLs can't have critical extensions that phpseclib doesn't process, unless they've been added with `X509::addHandledCriticalExtension()`. phpseclib processes the basic constraints, key usage, extended key usage, name constraints, subject alternative name and authority and subject key identifier extensions, although what the certificate's key usage and extended key usage allow it to be used for is left to you, as is the subject alternative name, which `validateURL()` checks. An extension that can't be decoded isn't processed, even if it's one of those. A certificate with the same extension more than once is rejected too, since only the first one would be checked.
@@ -490,6 +490,55 @@ The following are not checked:
 
 In other words, `validateSignature()` doesn't do full [RFC 5280](https://datatracker.ietf.org/doc/html/rfc5280#section-6) path validation. Anything from the second list that matters to your application you'll need to check yourself.
 :::
+
+### Why validation failed
+
+When `validateSignature()` returns false, `getValidationError()` says why:
+
+```php
+if (!$x509->validateSignature()) {
+    $error = $x509->getValidationError();
+    echo $error->getMessage(); // eg. "The certificate has expired"
+    echo $error->depth;        // 0 for $x509 itself, 1 for its issuer, etc.
+    if ($error->reason === \phpseclib4\File\Common\ValidationErrorReason::Expired) {
+        // ...
+    }
+}
+```
+
+`getValidationError()` returns an instance of `\phpseclib4\File\Common\ValidationError`, or null if `validateSignature()` returned true or hasn't been called. It's null, too, if `validateSignature()` threw an exception, eg. because of an unsupported signature algorithm. It has three read-only properties:
+
+- `reason`: a `\phpseclib4\File\Common\ValidationErrorReason`, which is a backed enum. See below.
+- `depth`: which certificate in the chain the error is about. 0 is the certificate whose signature was being validated, 1 is its issuer, and so on. An issuer that was downloaded from an AIA URL and that couldn't be validated is reported at its own depth, as is a CA whose path length or name constraints can't be applied.
+- `detail`: null or a string with more information, eg. the name of the extension, the name that violates a name constraint or the URL that couldn't be downloaded.
+
+`getMessage()` combines the description of the reason with the detail. Casting a `ValidationError` to a string does the same.
+
+:::caution
+The detail, and hence `getMessage()`, can include text from the certificate and the certificate might be an attacker's. Escape it before outputting it, eg. with `htmlspecialchars()`. The wording of the messages isn't meant to be stable, either, so use `reason` rather than the message to decide what to do.
+:::
+
+The reasons are:
+
+| Reason | Meaning |
+|---|---|
+| `IssuerNotFound` | None of the CAs in the store issued the certificate and the issuer couldn't be downloaded, because there's no AIA URL, the URL fetch callback didn't allow it, the download failed or what was downloaded isn't a CA or isn't the issuer |
+| `SelfSigned` | The certificate is self-signed and isn't in the CA store. See `validateSignature(false)` |
+| `InvalidSignature` | The signature doesn't verify with the issuer's public key |
+| `NotYetValid` | The target validation date is before the certificate's notBefore date |
+| `Expired` | The target validation date is after the certificate's notAfter date |
+| `Revoked` | The CRL lookup callback says that the certificate is revoked. The detail is the URL of the CRL |
+| `RevocationStatusUnknown` | The CRL distribution points extension couldn't be decoded |
+| `UnhandledCriticalExtension` | A critical extension that phpseclib doesn't process. See `X509::addHandledCriticalExtension()` |
+| `DuplicateExtension` | An extension that's present more than once |
+| `UndecodableExtension` | An extension that validation depends on (basic constraints, name constraints or the subject alternative name) couldn't be decoded |
+| `PathLengthExceeded` | The path length constraint of an issuer is exceeded |
+| `NameConstraintViolation` | A name isn't within the permitted subtrees of an issuer's name constraints, is within the excluded subtrees or is of a type that's constrained but that phpseclib can't check |
+| `RecursionLimitReached` | More issuers would have to be downloaded than `X509::setRecurLimit()` allows |
+
+`$error->reason->getDescription()` returns the description that `getMessage()` starts with.
+
+Only the first problem that's found is reported. A certificate that has expired and that has an invalid signature is reported as having an invalid signature, for example.
 
 ### DN comparison
 
