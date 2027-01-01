@@ -23,6 +23,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;   /* centers the items */
+  align-items: center;       /* lines up logos of different heights */
   gap: 1.5rem;               /* space between items */
   padding: 0;
   margin: 0;

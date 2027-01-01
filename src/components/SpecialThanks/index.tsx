@@ -6,9 +6,16 @@ import styles from './styles.module.css';
 
 const sponsors = [
   {
+    name: 'Sovereign Tech Agency',
     url: 'https://www.sovereign.tech/tech/phpseclib',
     logoLight: '/img/sponsors/sovereign-tech-agency.svg',
     logoDark: '/img/sponsors/sovereign-tech-agency-dark.svg',
+  },
+  {
+    name: 'FLOSS/fund',
+    url: 'https://floss.fund/projects/2026/',
+    logoLight: '/img/sponsors/floss-fund.svg',
+    logoDark: '/img/sponsors/floss-fund-dark.svg',
   },
 ];
 
